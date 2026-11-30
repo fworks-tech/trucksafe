@@ -106,6 +106,7 @@ pnpm-debug.log*
 apps/web/.env
 apps/web/.env.*
 !apps/web/.env.example
+!apps/web/.env.demo
 
 
 # ============================================================

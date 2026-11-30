@@ -13,6 +13,7 @@ import {
   makeRoute,
   makeRoutePlan,
 } from '../fixtures';
+import type { RiskLevel, WeatherGridResponse } from '../types';
 
 export type Scenario =
   | 'success'
@@ -176,5 +177,109 @@ export function routePlansHandler(
         );
       }
     }
+  });
+}
+
+const WEATHER_GRID_PATH = '*/api/v1/route-plans/:routePlanId/weather-grid';
+
+/** Fallback departure when the demo POST body was not captured. */
+const DEMO_FALLBACK_DEPARTURE = '2026-10-12T14:00:00Z';
+
+/** Wind-risk bands from the risk model (rain/snow stay calm in the demo). */
+function classifyDemoWind(windMph: number): { level: RiskLevel; score: number } {
+  if (windMph >= 55) return { level: 'NO_TRAVEL', score: 5 };
+  if (windMph >= 45) return { level: 'SEVERE', score: 4 };
+  if (windMph >= 35) return { level: 'HIGH', score: 3 };
+  if (windMph >= 25) return { level: 'MODERATE', score: 2 };
+  return { level: 'LOW', score: 1 };
+}
+
+function toZulu(date: Date): string {
+  return date.toISOString().replace('.000Z', 'Z');
+}
+
+/** Departure captured from the demo POST body, truncated to the hour like
+ * the backend forecast window. */
+function demoForecastBase(captured?: CapturedRequest): Date {
+  const body = captured?.body as { departure_at?: unknown } | null | undefined;
+  const raw =
+    typeof body?.departure_at === 'string' && body.departure_at.length > 0
+      ? body.departure_at
+      : DEMO_FALLBACK_DEPARTURE;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return new Date(DEMO_FALLBACK_DEPARTURE);
+  parsed.setUTCMinutes(0, 0, 0);
+  return parsed;
+}
+
+/** Demo GET handler for the weather-grid endpoint.
+ *
+ * Serves deterministic cells derived from the demo plan's first-route
+ * geometry: one cell per vertex, with wind (and therefore risk) varying by
+ * forecast offset so the heatmap slider visibly changes the corridor.
+ * Validation errors mirror the backend `INVALID_REQUEST` messages.
+ */
+export function weatherGridHandler(captured?: CapturedRequest): HttpHandler {
+  return http.get(WEATHER_GRID_PATH, ({ request, params }) => {
+    const incomingId = request.headers.get('x-request-id') ?? 'demo-request-id';
+    const invalid = (message: string): Response =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'INVALID_REQUEST',
+            message,
+            request_id: incomingId,
+          },
+        },
+        { status: 400, headers: { 'X-Request-ID': incomingId } },
+      );
+    const rawOffset = new URL(request.url).searchParams.get('offset_hours');
+    if (rawOffset === null) {
+      return invalid('Missing required query parameter: offset_hours');
+    }
+    if (!/^[+-]?\d+$/.test(rawOffset)) {
+      return invalid('offset_hours must be an integer');
+    }
+    const offsetHours = Number(rawOffset);
+    if (!Number.isSafeInteger(offsetHours) || offsetHours < 0 || offsetHours > 48) {
+      return invalid('offset_hours must be in range 0..48');
+    }
+
+    const routePlanId =
+      typeof params.routePlanId === 'string' ? params.routePlanId : 'plan-test-001';
+    const route = makeRoutePlan({ mockMode: true }).routes[0];
+    const vertices = route?.geometry?.coordinates ?? [];
+    const base = demoForecastBase(captured).getTime() + offsetHours * 3_600_000;
+    const forecastStart = new Date(base);
+    const forecastEnd = new Date(base + 3_600_000);
+    const cells = vertices.map((vertex, index) => {
+      const windMph = 12 + ((index * 13 + offsetHours * 7) % 55);
+      const risk = classifyDemoWind(windMph);
+      return {
+        cell_id: `cell-route-1-${index}`,
+        latitude: vertex[1],
+        longitude: vertex[0],
+        valid_at: toZulu(forecastStart),
+        risk_level: risk.level,
+        risk_score: risk.score,
+        risk_reasons: [`wind ${windMph.toFixed(1)} mph`],
+        weather: {
+          wind_mph: windMph,
+          rain_inches_per_hour: 0.02,
+          snow_inches_per_hour: 0.0,
+        },
+      };
+    });
+    const payload: WeatherGridResponse = {
+      route_id: 'route-1',
+      route_plan_id: routePlanId,
+      forecast_start: toZulu(forecastStart),
+      forecast_end: toZulu(forecastEnd),
+      cells,
+    };
+    return HttpResponse.json(payload, {
+      status: 200,
+      headers: { 'X-Request-ID': incomingId },
+    });
   });
 }

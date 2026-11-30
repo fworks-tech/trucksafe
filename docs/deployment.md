@@ -1,38 +1,32 @@
 # Deployment
 
-## Live backend (EC2 demo, us-east-1)
+## Portfolio demo (Vercel + MSW, zero AWS)
 
-Direct (HTTP): `http://ec2-100-61-113-239.compute-1.amazonaws.com:8000`
-HTTPS (CloudFront): `https://d3qhyee63c8gsx.cloudfront.net`
-Distribution `EV6VWSDD3TJJL`, origin EC2:8000 (HTTP-only), caching
-disabled, `AllViewerExceptHostHeader` so query strings (e.g.
-`offset_hours`) reach the API while `Host` stays the EC2 name the
-backend allows.
+Production is a static frontend with no backend and no AWS resources:
 
-- Instance `i-08594a0ca88a818bb` (`t3.micro`, Amazon Linux 2023,
-  `trucksafe-api` in `us-east-1a`), image
-  `026621559747.dkr.ecr.us-east-1.amazonaws.com/trucksafe-api:routing-source-2`.
-- `TRUCKSAFE_ROUTING_PROVIDER=osrm`: road-following OSRM geometry
-  (verified live Chicago → Dallas: 3 routes, 9–12k coords each,
-  circuity ~1.2, `"mock_mode": false`). The enrichment cap is 50,000
-  points per route; denser polylines plan instead of failing.
-- Security group `sg-00889e65ca79422c1` allows TCP 8000 only (no SSH;
-  management via SSM Session Manager).
-- CORS is enforced by `django-cors-headers`: exact origins via
-  `CORS_ALLOWED_ORIGINS`, regexes via `CORS_ALLOWED_ORIGIN_REGEXES`
-  (live: `https://[a-z0-9-]+\.vercel\.app`); unlisted origins get no
-  `Access-Control-Allow-Origin` (verified live against the EC2 host).
-- Smoke-tested: `/api/v1/health` ok, `/api/v1/ready` ready,
-  `POST /api/v1/route-plans` Chicago → Houston returns 3 routes with a
-  deterministic recommendation; preflight from a `vercel.app` origin is
-  echoed, other origins are not.
-- Routing mode on the demo is the road-following **OSRM** provider
-  (`TRUCKSAFE_ROUTING_PROVIDER=osrm`). Every response carries
-  `"routing_provider"` / `"mock_mode"` so a future mock fallback would
-  be explicit, and the frontend renders a "Demonstration geometry"
-  banner whenever `mock_mode` is true.
+- Host: Vercel project `fworks-apps/trucksafe` (root directory `apps/web`,
+  Vite preset, `npm run build`), live at `https://trucksafe.flabs.tech`,
+  auto-deploying `main`.
+- The Production build sets `VITE_DEMO_MODE=true`, so the bundle serves the
+  API from the MSW browser worker (`src/mocks/browser.ts`) instead of a
+  backend. No request leaves the browser for route plans or the forecast
+  grid; map tiles still come from the public CARTO style (no token).
+- The demo serves the fixed `mockSuccess` plan plus a deterministic
+  weather grid whose risk varies with the forecast offset, and the UI keeps
+  its "Demonstration geometry" banner whenever `mock_mode` is true.
+- Regenerate the worker after MSW upgrades:
+  `npx msw init public` from `apps/web` (commit the result; never edit it).
 
-## Production routing (road network)
+## Retired EC2 demo (decommissioned, do not revive)
+
+The `t3.micro` EC2 + CloudFront demo (`i-08594a0ca88a818bb`,
+distribution `EV6VWSDD3TJJL`, ECR image
+`026621559747.dkr.ecr.us-east-1.amazonaws.com/trucksafe-api:routing-source-2`,
+role `TruckSafeEC2ECRRead`) has been shut down. If any remnant still
+exists, terminate (not just stop) the instance — stopped EBS still bills —
+then delete the ECR images, the CloudFront distribution, and the role.
+
+## Local road-network routing (opt-in, no credentials)
 
 Set `TRUCKSAFE_ROUTING_PROVIDER=osrm` in the backend environment and
 restart the container to serve road-following geometry: OSRM
@@ -60,15 +54,12 @@ fewer). No credentials; needs outbound internet to
   the `>30,000` / `>40,000` rules compare exclusive boundaries
   (`30000` does not trigger, `30000.01` does).
 - App Runner was attempted first but the account's free plan cannot
-  subscribe to it (`SubscriptionRequiredException`); EC2 + CloudFront
-  is the fallback.
-- Cost control (t3.micro + 8 GB EBS + CloudFront requests bill while
-  running): `aws ec2 stop-instances --region us-east-1 --instance-ids
-  i-08594a0ca88a818bb` pauses compute; terminating deletes everything
-  (also delete the ECR images, the CloudFront distribution, and the
-  `TruckSafeEC2ECRRead` role if fully tearing down).
+  subscribe to it (`SubscriptionRequiredException`); the EC2 + CloudFront
+  fallback has since been decommissioned (see above).
 
-There is no production deployment in this slice beyond the demo above.
+There is no backend in production: the portfolio demo above is the only
+deployment. The sections below cover local development and a future
+backend deployment reference.
 
 ## Local demo
 
@@ -94,10 +85,11 @@ the road-following OSRM/Photon adapter instead of the mock routes. It
 needs internet access and no credentials; failures surface as the
 documented `422`/`503` error envelopes, never with internal details.
 
-## AWS deployment preparation
+## AWS deployment preparation (reference only, not pursued)
 
-No AWS resources have been provisioned from this repository. The plan
-below is ready to execute once the user approves provisioning.
+No AWS resources are provisioned and none are planned: production is the
+zero-AWS portfolio demo above. The plan below is retained as a reference
+for a future backend deployment, not as active direction.
 
 ### Recommended architecture
 
