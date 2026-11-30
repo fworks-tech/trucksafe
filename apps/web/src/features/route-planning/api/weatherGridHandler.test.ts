@@ -44,6 +44,23 @@ describe('weatherGridHandler (demo)', () => {
     expect(later.data.cells[0]!.risk_score).toBe(2);
   });
 
+  it('serves the final forecast hour at offset 48', async () => {
+    const result = await fetchWeatherGrid('plan-demo-1', 48);
+    expect(result.data.forecast_start).toBe('2026-10-14T14:00:00Z');
+    expect(result.data.forecast_end).toBe('2026-10-14T15:00:00Z');
+    expect(result.data.cells).toHaveLength(3);
+  });
+
+  it('falls back to the default departure when none was captured', async () => {
+    captured.body = null;
+    try {
+      const result = await fetchWeatherGrid('plan-demo-1', 0);
+      expect(result.data.forecast_start).toBe('2026-10-12T14:00:00Z');
+    } finally {
+      captured.body = { departure_at: '2026-10-12T14:35:00Z' };
+    }
+  });
+
   it('rejects a missing offset with the backend error message', async () => {
     const response = await fetch(GRID_BASE, {
       headers: { 'X-Request-ID': 'grid-missing' },
