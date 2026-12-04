@@ -335,9 +335,11 @@ mypy .                            # Run static type checking
 cd apps/web
 npm ci                  # Install frontend dependencies
 npm run dev             # Start the Vite dev server (needs the backend on :8000)
+npm run dev:demo        # Start the Vite dev server in demo mode (no backend)
 npm test                # Run frontend unit/component/integration tests
 npm run e2e             # Run Playwright end-to-end tests (needs the backend on :8000)
 npm run build           # Typecheck and build for production
+npm run build:demo      # Typecheck and build the no-backend demo bundle
 ```
 
 See `apps/web/README.md` for environment configuration, proxy behavior,

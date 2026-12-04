@@ -78,13 +78,37 @@ no production CORS configuration in this slice.
 
 Copy `.env.example` to `.env` to override defaults:
 
-| Variable             | Default                                           | Purpose                                              |
-| -------------------- | ------------------------------------------------- | ---------------------------------------------------- |
-| `VITE_API_BASE_URL`  | `/api/v1`                                         | TruckSafe API base URL (no trailing slash).          |
-| `VITE_MAP_STYLE_URL` | public CARTO Positron style (no token, see below) | MapLibre style document URL (`''` disables the map). |
+| Variable             | Default                                           | Purpose                                                                                                      |
+| -------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `VITE_API_BASE_URL`  | `/api/v1`                                         | TruckSafe API base URL (no trailing slash).                                                                  |
+| `VITE_MAP_STYLE_URL` | public CARTO Positron style (no token, see below) | MapLibre style document URL (`''` disables the map).                                                         |
+| `VITE_DEMO_MODE`     | unset (backend mode)                              | Set to `true` (demo builds only, see below): serve the API from the MSW browser worker instead of a backend. |
 
 Vite exposes every `VITE_*` variable to the browser bundle. These values
 are public configuration and must never hold secrets or credentials.
+
+## Demo mode (no backend)
+
+The portfolio demo runs the whole app with no backend: API responses come
+from the MSW browser worker (`src/mocks/browser.ts`), which serves the
+fixed `mockSuccess` plan and a deterministic weather grid. The UI keeps
+its "Demonstration geometry" banner so mock data is never presented as
+live data.
+
+```sh
+npm run dev:demo    # local demo server (Vite `--mode demo`, no Django needed)
+npm run build:demo  # production demo bundle for static hosting
+```
+
+Demo builds read `VITE_DEMO_MODE=true` from `.env.demo`; on Vercel the
+same variable is set as a Production environment variable. Local
+`npm run dev` / `npm run build` are unaffected and keep talking to Django.
+
+After upgrading the `msw` package, regenerate the worker with
+`npx msw init public` and commit the result. Playwright e2e targets the
+real backend only: `page.route` interception does not observe
+Service-Worker-served responses, so fault-injection specs are not
+meaningful against a demo server.
 
 ## Scripts
 
